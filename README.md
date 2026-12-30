@@ -4,7 +4,7 @@ A Chrome extension. You log in to your bank as normal; it reads the balances and
 
 It never clicks, types, or reads form fields, and it skips any page showing a password box. Nothing is sent anywhere: the dashboard's network access is switched off in `manifest.json`, and the website's in its own `vite.config.js`. Data sits unencrypted in the Chrome profile.
 
-**To learn how to use it, read the [guide](https://github.com/Estopia/BankGlance-Web/blob/main/docs/GUIDE.md)**, or press **?** on the website. This file is about the code.
+**To learn how to use it, read the [guide](https://github.com/imaoreo/BankGlance-Web/blob/main/docs/GUIDE.md)**, or press **?** on the website. This file is about the code.
 
 ## Install
 
@@ -25,7 +25,7 @@ Open a bank's standing orders page and BankGlance adds what's listed there. It n
 
 ## Website
 
-The main screens are a separate project, [BankGlance-Web](https://github.com/Estopia/BankGlance-Web), which sends nothing to a server: the extension passes it the saved data inside the browser. Press the BankGlance button in Chrome's toolbar and choose **Connect and open website**. It's off until you do that, and **Disconnect website** turns it off again.
+The main screens are a separate project, [BankGlance-Web](https://github.com/imaoreo/BankGlance-Web), which sends nothing to a server: the extension passes it the saved data inside the browser. Press the BankGlance button in Chrome's toolbar and choose **Connect and open website**. It's off until you do that, and **Disconnect website** turns it off again.
 
 It's hosted at https://bankglance.imaoreo.dev. The extension only answers that address and `http://localhost:5187` (for development), listed in both `extension/site.js` and `extension/manifest.json`. Whoever can publish to that address, or run something on that port, can read the data while it's connected.
 

@@ -41,7 +41,7 @@ Everything to paste into the [developer dashboard](https://chrome.google.com/web
 > • Forecasts are estimates, not financial advice.
 >
 > OPEN SOURCE
-> Read the code or report a problem: https://github.com/Estopia/BankGlance
+> Read the code or report a problem: https://github.com/imaoreo/BankGlance
 >
 > BankGlance is an independent project. It isn't made, approved or supported by any bank named here.
 
