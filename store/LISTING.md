@@ -18,7 +18,7 @@ Everything to paste into the [developer dashboard](https://chrome.google.com/web
 
 > See your UK bank accounts on one page.
 >
-> Log in to your bank's website as you always do. BankGlance reads the balances and payments on the screen and adds them to the accounts you've already visited, so you can see everything together.
+> Log in the way you always do. BankGlance reads the balances and payments on the screen and adds them to the accounts you've already visited, so you can see everything together.
 >
 > WHAT IT SHOWS
 > • What's safe to spend each day until payday
@@ -29,21 +29,23 @@ Everything to paste into the [developer dashboard](https://chrome.google.com/web
 > • A few games made from your own spending. Switch off any page you don't want
 >
 > WHERE YOUR DATA GOES
-> Your money details stay in your browser. There's no BankGlance account, no adverts and no tracking. It skips pages with a password box, and it has no code to click, type or make payments on your bank's website.
+> Your money details stay in your browser. There's no sign-up, no adverts and no tracking. It skips pages with a password box, and it has no code to click, type or make payments for you.
 >
-> WORKS WITH
-> Nationwide, Santander, NatWest, Bank of Scotland, The Co-operative Bank, Revolut, Trading 212 and NS&I.
+> WHAT IT WORKS WITH
+> Eight UK providers so far. See the full list: https://bankglance.imaoreo.dev/#banks
 >
 > GOOD TO KNOW
-> • It updates an account when you log in to that bank, not in the background.
-> • Banks change their websites. When one does, BankGlance may miss something until it's updated, so check important figures with your bank.
+> • It updates an account when you log in to it, not in the background.
+> • If a provider changes its website, something may be missed until there's an update, so check important figures with your bank.
 > • Saved data isn't encrypted inside your Chrome profile. You can add a PIN, and lock backups with a password.
 > • Forecasts are estimates, not financial advice.
 >
 > OPEN SOURCE
 > Read the code or report a problem: https://github.com/imaoreo/BankGlance
 >
-> BankGlance is an independent project. It isn't made, approved or supported by any bank named here.
+> This is an independent project. It isn't made, approved or supported by any bank.
+
+Don't list the banks here: Google allows five brands at most, and turned down 0.49.0 for naming eight. Link to the list on the website instead.
 
 **Category:** Tools. **Language:** English (United Kingdom).
 
