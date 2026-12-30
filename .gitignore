@@ -1,0 +1,9 @@
+node_modules
+.DS_Store
+.env*
+*.pem
+*.crx
+# Backups saved from BankGlance hold real bank data.
+*backup*.json
+bankglance-*.json
+store/*.zip

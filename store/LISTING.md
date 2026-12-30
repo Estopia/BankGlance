@@ -1,0 +1,86 @@
+# Chrome Web Store listing
+
+Everything to paste into the [developer dashboard](https://chrome.google.com/webstore/devconsole). The zip comes from `node scripts/pack.js`, and the pictures from `npm run pictures` in BankGlance-Web. All the money in them is made up.
+
+## Before the first upload
+
+1. Publish the website first. The store's reviewers open the privacy policy and the app from the extension.
+2. Register as a developer: accept the agreement and pay Google's one-time fee.
+3. Turn on 2-Step Verification for that Google account, as Google requires it to publish.
+
+## Store listing
+
+**Name:** BankGlance (from the zip)
+
+**Summary:** from the zip.
+
+**Description:**
+
+> See your UK bank accounts on one page.
+>
+> Log in to your bank's website as you always do. BankGlance reads the balances and payments on the screen and adds them to the accounts you've already visited, so you can see everything together.
+>
+> WHAT IT SHOWS
+> • What's safe to spend each day until payday
+> • A forecast that finds your lowest point before money runs thin
+> • Bills, subscriptions and standing orders, by date
+> • Regular savers: what they take, when they end and about how much comes back
+> • Budgets by category, money between friends, invoices and a monthly summary
+> • A few games made from your own spending. Switch off any page you don't want
+>
+> WHERE YOUR DATA GOES
+> Your money details stay in your browser. There's no BankGlance account, no adverts and no tracking. It skips pages with a password box, and it has no code to click, type or make payments on your bank's website.
+>
+> WORKS WITH
+> Nationwide, Santander, NatWest, Bank of Scotland, The Co-operative Bank, Revolut, Trading 212 and NS&I.
+>
+> GOOD TO KNOW
+> • It updates an account when you log in to that bank, not in the background.
+> • Banks change their websites. When one does, BankGlance may miss something until it's updated, so check important figures with your bank.
+> • Saved data isn't encrypted inside your Chrome profile. You can add a PIN, and lock backups with a password.
+> • Forecasts are estimates, not financial advice.
+>
+> OPEN SOURCE
+> Read the code or report a problem: https://github.com/Estopia/BankGlance
+>
+> BankGlance is an independent project. It isn't made, approved or supported by any bank named here.
+
+**Category:** Tools. **Language:** English (United Kingdom).
+
+**Pictures:** the store icon is `store-icon-128.png`. Upload `screenshot-1` to `screenshot-5` in order, `promo-small-440x280.png` and `promo-marquee-1400x560.png`.
+
+**Website:** https://bankglance.imaoreo.dev  **Support:** jay@imaoreo.dev
+
+## Privacy
+
+**Single purpose:** Shows a person's own UK bank accounts together, by reading the balances and payments on their bank's pages after they log in.
+
+| Permission | Why it's needed |
+|---|---|
+| `storage` | Saves the accounts, payments and settings in the browser, so they're there next time. |
+| `unlimitedStorage` | Years of payments and photos of receipts can pass the normal 10 MB limit. |
+| `notifications` | Optional reminders, such as a bill due tomorrow. Off until the person turns them on. |
+| `alarms` | Checks once an hour whether one of those reminders is due. |
+| `sidePanel` | Shows the summary at the side of the window when the person asks for it. |
+| Host access (bank sites) | Reads the balances and payments shown on the eight supported providers' sites. It runs on no others. |
+| Host access (bankglance.imaoreo.dev/app) | Passes the saved data to BankGlance's own page inside the browser, only after the person presses Connect. |
+
+**Remote code:** No, I am not using remote code.
+
+**Data used:** tick **Financial and payment information**, **Personally identifiable information** (names on payments) and **Website content**. Leave the rest unticked. It's handled only in the browser, but Google counts reading it as use.
+
+**Certifications:** all three apply. Data isn't sold or passed on, isn't used for anything unrelated, and isn't used for credit or lending.
+
+**Privacy policy:** https://bankglance.imaoreo.dev/privacy
+
+## Notes for the reviewer
+
+> The extension reads the pages of UK banks, which need a real customer login, so it can't be fully tried without an account. To see it working: install it, press the BankGlance button, then "Connect and open website". Accounts can be added by hand in Settings. No page sends the data anywhere: extension pages have connect-src 'none', and so does the website.
+
+## Distribution
+
+Public. United Kingdom only, as every supported bank is British. Free.
+
+## After it's accepted
+
+Put the store address in `src/lib/links.js` in BankGlance-Web and publish. The landing page's button, the app's first screen and the blog post then point to it.
