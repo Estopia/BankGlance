@@ -81,3 +81,28 @@ test('big costs: the monthly amount covers every one in time', () => {
   ops.setCostsFrom(s, { from: 'acc:v' }); r = E.costsAhead(s, Object.values(s.accounts), now); assert.equal(r.list[1].covered, true); assert.equal(r.perMonth, Math.ceil(56700 / 7));
   const t = empty(); ops.restore(t, { data: clone({ ...s, loans: [{ id: 'x' }], share: 'no', pots: [{ id: 'p', acc: 'gone', name: 'x', amount: 1 }] }) }); assert.equal(t.costs.length, 4); assert.deepEqual([t.loans, t.share, t.pots], [[], [], []]); assert.equal(t.costsFrom, 'acc:v');
 });
+test('payday checklist: every income counts, not only the biggest', () => {
+  const rows = [['2026-12-24', 75000, 'BIG STUDIO'], ['2026-11-26', 75000, 'BIG STUDIO'], ['2026-10-28', 75000, 'BIG STUDIO'], ['2026-12-03', 3000, 'ACORN COUNCIL'], ['2026-12-10', 3000, 'ACORN COUNCIL'], ['2026-12-17', 3000, 'ACORN COUNCIL'], ['2026-12-24', 3000, 'ACORN COUNCIL'], ['2026-12-25', 4000, 'JO BLOGGS LUNCH']];
+  const s = make(rows); s.settings.payday = 28; const only = E.payShare(I(s), [], {}, now); assert.deepEqual([only.pay.amount, only.others.length, only.money], [75000, 0, 75000]);
+  s.incomes = ['BIG STUDIO', 'ACORN COUNCIL'].map((name, i) => ({ id: 'i' + i, key: P.payer(name), name }));
+  const r = E.payShare(I(s), [{ id: 'x', name: 'Rent', amount: 80000, to: null }], {}, now), weeks = r.others[0];
+  assert.deepEqual([r.pay.desc, r.others.length, weeks.name, weeks.got], ['BIG STUDIO', 1, 'ACORN COUNCIL', 3000]);
+  // Weekly until the next payday, and the studio's own next pay isn't counted early.
+  assert.ok(weeks.due >= 9000 && weeks.due <= 15000 && weeks.due % 3000 === 0, String(weeks.due)); assert.equal(r.money, 78000 + weeks.due); assert.equal(r.rest, r.money - 80000); assert.ok(r.rest > 0);
+});
+test('a saver pay-in the bank has a date for counts on every page, and none are made up after the last', () => {
+  const months = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 2).padStart(2, '0')}`), accounts = [acc('c', 'everyday', { last4: '1111' }), acc('r', 'regular', { balance: 240000, rate: 6, last4: '2222' })];
+  const pays = [['2026-01-05', 20000, 'IN', 'r'], ...months.map((m) => [`${m}-02`, 20000, 'IN', 'r'])], row = { id: 'o', source: 'bank', bank: 'Bank c', name: 'Me', amount: 20000, every: 'month', next: '2027-01-01', day: 1, from: '1111', toLast4: '2222' };
+  const look = (orders) => { const s = make(pays, accounts); s.orders = orders; s.settings.payday = 28; const o = I(s), a = o.accounts[1], p = P.saverOf(o, a), end = P.endings(o, now)[0]; return { p, end, due: P.upcoming(o.accounts, o.tx, o.transfers, [], now, { orders, until: '2027-06-01' }).list.map((x) => x.on), plan: P.moneyMoves(o, '2027-06-01').events.map((e) => e.date), ahead: root(o) }; };
+  const root = (o) => { require('../extension/plus.js'); return globalThis.BGPlus.saversAhead(o, {}, now).list?.[0]?.dates.map((d) => d.on); };
+  const none = look([]), bank = look([row]), yours = look([{ ...row, source: 'you', next: null, acc: 'c', to: 'r' }]), after = look([{ ...row, next: '2027-01-06' }]);
+  assert.equal(none.p.ends, '2027-01-05'); assert.deepEqual([none.p.coming, none.due, none.plan], [[], [], []]);
+  assert.deepEqual([bank.p.coming, bank.due, bank.plan], [['2027-01-01'], ['2027-01-01'], ['2027-01-01']]); if (bank.ahead) assert.deepEqual(bank.ahead, ['2027-01-01']);
+  assert.ok(bank.end.back - none.end.back >= 20000 && bank.end.back - none.end.back < 20100, 'what comes back includes it');
+  for (const x of [yours, after]) assert.deepEqual([x.p.coming, x.due, x.plan], [[], [], []]);
+});
+test('colleges are not people, and paying back a loan is not a present', () => {
+  const s = make([['2026-12-01', 5000, 'NORTH COLLEGE'], ['2026-12-02', -450, 'NORTH COLLEGE'], ['2026-12-03', -2000, 'LOAN REPAYMENT BIRTHDAY'], ['2026-12-04', -2000, 'BIRTHDAY JO BLOGGS'], ['2026-12-05', 3000, 'JO BLOGGS']]);
+  const names = F.people(I(s)).filter((p) => p.maybe).map((p) => p.name.toLowerCase()); assert.ok(!names.some((x) => /college|loan/.test(x)), String(names)); assert.ok(names.includes('jo bloggs'));
+  assert.deepEqual(s.tx.map((t) => B.categorise(t)), ['Income', 'Other', 'Bills', 'Gifts', 'Income']); assert.equal(B.categorise(s.tx[2], { [B.merchant(s.tx[2].desc)]: 'Gifts' }), 'Gifts', 'your own pick still wins');
+});

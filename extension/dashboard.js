@@ -1,4 +1,4 @@
-const { rateOf, saverPlan, simpleInterest, upcoming, regulars, history, goalPlan, realTx, monthTotals, shiftMonth, monthOf } = BGPlans;
+const { rateOf, simpleInterest, upcoming, regulars, history, goalPlan, realTx, monthTotals, shiftMonth, monthOf } = BGPlans;
 const { fmt, today, daysBetween, categorise, categories, markTransfers, findRecurring, safeToSpend, csvToRows, parseMoney } = BG;
 const KINDS = { everyday: 'Everyday', savings: 'Savings', regular: 'Regular savers', investments: 'Investments', bonds: 'Premium Bonds' };
 const TABS = { spend: 'Spend', everything: 'Everything', savings: 'Savings', months: 'Months', transactions: 'Transactions', setup: 'Settings' };
@@ -189,7 +189,7 @@ function goalForm(g) {
 }
 
 function savingsView(tx, transfers) {
-  const regs = accounts().filter((a) => a.kind === 'regular').map((a) => ({ a, p: saverPlan(a, tx, transfers) }));
+  const regs = accounts().filter((a) => a.kind === 'regular').map((a) => ({ a, p: BGPlans.saverOf({ accounts: accounts(), tx, transfers, orders: S.orders }, a) }));
   const soon = regs.filter(({ p }) => p.next).sort((x, y) => (x.p.next < y.p.next ? -1 : 1));
   const others = accounts().filter((a) => a.kind === 'savings');
   const goals = S.goals || [];
