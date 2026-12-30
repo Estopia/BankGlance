@@ -76,3 +76,22 @@ test('the plan counts the lowest amount, and never counts pay twice', () => {
   assert.deepEqual(ins(plan({ incomes: [{ ...bright, count: 'avg' }], incomeNo: { 'tesco stores': 'x' } })).map((x) => x[2]), [37500, 37500]);
   assert.equal(ins(plan({ incomes: [{ ...bright, count: 'none' }] })).length, 1);
 });
+
+test('four-weekly benefits that look monthly', () => {
+  const ben = (dates, desc = 'DWP PIP', said) => P.incomePattern(dates.map((date, i) => ({ date, amount: i || dates.length < 3 ? 30000 : 200000, desc })), '2026-12-30', said);
+  // Moved by Christmas, back pay on an odd day, and both.
+  for (const d of [['2026-11-04', '2026-12-02', '2026-12-29'], ['2026-11-04', '2026-12-01', '2026-12-29'], ['2026-11-04', '2026-12-03', '2026-12-30'], ['2026-11-04', '2026-12-04', '2026-12-29']]) { const p = ben(d); assert.equal(p.every, '4weeks', d.join()); assert.ok(p.coming[0].from >= '2027-01-22' && p.coming[0].to <= '2027-01-31', JSON.stringify(p.coming[0])); }
+  // A payment three days early doesn't move the ones after it.
+  assert.deepEqual(P.incomePattern(['2026-10-07', '2026-11-04', '2026-12-02', '2026-12-27'].map((date) => ({ date, amount: 5, desc: 'DWP PIP' })), '2026-12-30').coming[0], { from: '2027-01-27', to: '2027-01-27' });
+  // Universal Credit and wages stay monthly, and so does a benefit that has kept to one day of the month.
+  assert.equal(ben(['2026-10-05', '2026-11-05', '2026-12-04'], 'DWP UNIVERSAL CREDIT').every, 'month'); assert.equal(ben(['2026-10-30', '2026-11-30', '2026-12-29'], 'ACME WAGES').every, 'month');
+  assert.equal(P.incomePattern(['07', '08', '09', '10', '11', '12'].map((m) => ({ date: `2026-${m}-05`, amount: 5, desc: 'DWP ESA' })), '2026-12-30').every, 'month');
+});
+test('saying how often wins over what was worked out', () => {
+  const real = ['2026-10-05', '2026-11-03', '2026-12-01', '2026-12-29'].slice(1).map((d) => t(d, 30000, 'ACORN WAGES')), s = empty(), got = () => P.readyIncomes(s.incomes, real, acc, {}, '2026-12-30')[0];
+  s.accounts.c = acc[0]; ops.acceptIncome(s, { key: P.payer('ACORN WAGES'), name: 'Acorn', acc: 'c' }); const id = s.incomes[0].id;
+  ops.paceIncome(s, { id, every: 'month' }); assert.equal(got().every, 'month');
+  ops.paceIncome(s, { id, every: '4weeks' }); assert.deepEqual([got().every, got().coming[0].to, got().month, got().count], ['4weeks', '2027-01-26', Math.round(30000 * 30.44 / 28), 'low']);
+  ops.paceIncome(s, { id, every: '2weeks' }); assert.equal(got().coming[0].to, '2027-01-12');
+  for (const bad of ['', 'constructor', 5]) { ops.paceIncome(s, { id, every: bad }); assert.equal('often' in s.incomes[0], false); }
+});

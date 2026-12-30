@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BankGlance",
-  "version": "0.49.0",
+  "version": "0.49.1",
   "description": "See your UK bank accounts on one page. It reads balances and payments on screen after you log in, and keeps them in your browser.",
   "permissions": ["storage", "unlimitedStorage", "notifications", "alarms", "sidePanel"],
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon.png" },
