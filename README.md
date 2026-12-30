@@ -8,6 +8,8 @@ It never clicks, types, or reads form fields, and it skips any page showing a pa
 
 ## Install
 
+Most people should [add it from the Chrome Web Store](https://chromewebstore.google.com/detail/bankglance/egaejafkifnabdgnhjgkiadjjfmlegon). To run it from this code instead:
+
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and choose the `extension` folder. Don't move that folder afterwards: Chrome ties the saved data to where it is.
 
