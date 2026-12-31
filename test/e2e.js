@@ -1,6 +1,7 @@
+// Needs the website's repo (BankGlance-Web) beside this one, as that's what adds up what is read.
 // Loads the extension in a throwaway Chrome and serves fake bank pages on the real bank addresses.
 const { spawn, execFileSync } = require('node:child_process'), https = require('node:https'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict');
-const EXT = path.join(__dirname, '../extension'), tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'bg-'));
+const EXT = path.join(__dirname, '../extension'), WEB = path.join(__dirname, '../../../Websites/BankGlance-Web'), tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'bg-'));
 const d = (n) => { const t = new Date(Date.now() - n * 864e5); return { long: t.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }), short: t.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), slash: t.toLocaleDateString('en-GB') }; };
 const P = (b) => `<!doctype html><meta charset=utf-8><body>${b}`;
 const pages = {
@@ -82,10 +83,13 @@ pages['www.natwest.com/dd'] = P(`<h1>Direct Debits</h1><table><tr><th>Date</th><
   const send = (method, params = {}, sessionId) => new Promise((a, b) => { wait.set(++id, [a, b]); chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   try {
-    const { id: ext } = await send('Extensions.loadUnpacked', { path: EXT });
+    // A copy that can see tabs' addresses, so the test can tell them apart. The real one can't and doesn't ask to.
+    const copy = path.join(tmp, 'ext'); fs.cpSync(EXT, copy, { recursive: true }); const manifest = JSON.parse(fs.readFileSync(copy + '/manifest.json')); assert.ok(!manifest.permissions.includes('tabs')); fs.writeFileSync(copy + '/manifest.json', JSON.stringify({ ...manifest, permissions: [...manifest.permissions, 'tabs'] }));
+    const { id: ext } = await send('Extensions.loadUnpacked', { path: copy });
     const open = async (url, newWindow = false) => { const { targetId } = await send('Target.createTarget', { url, newWindow }); const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }); await send('Runtime.enable', {}, sessionId); await send('Page.enable', {}, sessionId); return sessionId; };
     const ev = async (s, expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, s); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-    const dash = await open(`chrome-extension://${ext}/dashboard.html`); await sleep(600);
+    // A blank page of the extension's that makes changes the way the website does.
+    const dash = await open(`chrome-extension://${ext}/manifest.json`); await require(WEB + '/test/page.cjs')(ev, dash);
     const state = () => ev(dash, `chrome.storage.local.get('state').then(x=>x.state||BGOps.empty())`);
     // Opens pages side by side and waits until every bank tab so far has been read, or is a login page.
     let tabs = 0;
@@ -104,7 +108,7 @@ pages['www.natwest.com/dd'] = P(`<h1>Direct Debits</h1><table><tr><th>Date</th><
     console.log('santander home', JSON.stringify(show(s)));
     s = await visit('retail.santander.co.uk/tx', 'app.revolut.com/home', 'onlinebanking.nationwide.co.uk/accounts', 'www.nsandi.com/bonds');
     console.log(show(s).map((x) => JSON.stringify(x)).join('\n'));
-    await send('Target.activateTarget', { targetId: (await send('Target.getTargets')).targetInfos.find((t) => t.url.includes('dashboard')).targetId });
+    await send('Target.activateTarget', { targetId: (await send('Target.getTargets')).targetInfos.find((t) => t.url.includes('manifest.json')).targetId });
     await shot('review');
     const got = Object.fromEntries(show(s).map((p) => [p[1], p]));
     assert.equal(show(s).length, 6);
@@ -175,51 +179,16 @@ pages['www.natwest.com/dd'] = P(`<h1>Direct Debits</h1><table><tr><th>Date</th><
     }
     console.log('bank of scotland drawn', drawnWant.join(' | '));
     for (const k of [p.key, coop.key]) await ev(dash, `op('dismiss',{key:${JSON.stringify(k)}})`);
-    // Accept through the real buttons.
-    for (let i = 0; i < 6; i++) { await ev(dash, `[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Looks right')).click()`); await sleep(250); }
+    // Saves every account it found, then reads the same pages again.
+    for (const key of Object.keys(s.pending)) { const x = s.pending[key]; await ev(dash, `op('accept',${JSON.stringify({ key, name: x.name, kind: x.kind })})`); }
     s = await state(); assert.equal(Object.keys(s.accounts).length, 6); assert.equal(s.tx.length, 7 + want.length);
     s = await visit('retail.santander.co.uk/tx', 'app.revolut.com/home', 'onlinebanking.nationwide.co.uk/tx');
     assert.equal(s.tx.length, 7 + want.length, 'second visit must not duplicate'); assert.equal(Object.keys(s.pending).length, 0);
-    await send('Target.activateTarget', { targetId: (await send('Target.getTargets')).targetInfos.find((t) => t.url.includes('dashboard')).targetId });
-    await ev(dash, `op('setSettings',{payday:15,buffer:5000,weekendsEarly:true}).then(()=>op('addBill',{name:'Rent',amount:39500,day:1})).then(()=>op('setBudget',{cat:'Groceries',amount:2000}))`);
-    assert.equal(await ev(dash, `[...BG.markTransfers(S.tx, Object.values(S.accounts))].length`), 6, 'two between banks, four to or from savings');
-    const notes = await ev(dash, `show('transactions'),[...document.querySelectorAll('td .muted.small')].map(e=>e.textContent)`);
-    console.log('notes', JSON.stringify(notes));
-    for (const n of ['Transfer to Revolut current account', 'Transfer from Everyday Current Account', 'Transfer to Santander Savers', 'Transfer to Flex Regular Saver']) assert.ok(notes.includes(n), n);
-    // The graph has to come from the payments alone: every balance so far was read today.
-    await ev(dash, `show('everything')`);
-    assert.ok(await ev(dash, `document.querySelectorAll('.chart svg path').length`) > 0, 'graph from payments');
-    assert.match(await ev(dash, `document.querySelector('#app').innerText`), /The dashed part is an estimate/);
-    await shot('history');
-    // Made-up older balances so the graph has something to draw.
-    await ev(dash, `(async()=>{const {state}=await chrome.storage.local.get('state');const ids=Object.keys(state.accounts);[40,30,20,10].forEach((n,k)=>{state.snapshots[BG.addDays(BG.today(),-n)]=Object.fromEntries(ids.map(i=>[i,Math.round(state.accounts[i].balance*(.8+k*.05))]))});await chrome.storage.local.set({state})})()`);
-    // Older made-up payments, then the saver form and a goal through the real buttons.
-    await ev(dash, `(async()=>{const {state}=await chrome.storage.local.get('state');const by=n=>Object.values(state.accounts).find(a=>a.name===n).id;const m=(k,day)=>BGPlans.shiftMonth(BG.today().slice(0,7),-k)+'-'+day;let i=0;const add=(acc,date,amount,desc)=>state.tx.push({id:'old'+i++,acc,date,amount,desc});for(const k of [1,2,3]){add(by('FlexOne'),m(k,'07'),-20000,'FLEX REGULAR SAVER');add(by('FlexOne'),m(k,'12'),k===1?-1199:-999,'SPOTIFY');add(by('FlexOne'),m(k,'09'),65000,'ACME WAGES');add(by('FlexOne'),m(k,'14'),-4210,'TESCO')}add(by('FlexOne'),m(0,'12'),-1199,'SPOTIFY');await chrome.storage.local.set({state})})()`);
-    await sleep(200);
-    const submit = (find, values) => ev(dash, `(()=>{const f=${find};const v=${JSON.stringify(values)};for(const k in v){const e=f.elements[k];if(e.type==='checkbox')e.checked=v[k];else e.value=v[k]}f.requestSubmit()})()`);
-    await ev(dash, `show('savings')`);
-    assert.match(await ev(dash, `document.querySelector('#app').innerText`), /Rate not known yet/);
-    await shot('savings-worked-out');
-    assert.match(await ev(dash, `document.querySelector('#app').innerText`), /12 months from your first payment[^]*/);
-    assert.match(await ev(dash, `document.querySelector('#app').innerText`), /Limit taken as £200\.00/);
-    await submit(`[...document.querySelectorAll('.card')].find(c=>c.querySelector('h2')?.textContent.startsWith('Flex Regular Saver')).querySelector('form')`, { rate: '6.5', ends: iso(-100), limit: '200' });
-    await sleep(300);
-    await submit(`document.querySelector('.card form input[name=target]').form`, { name: 'Australia', target: '6000', by: iso(-200) });
-    await sleep(200); assert.equal((await state()).goals.length, 0, 'a goal needs an account');
-    await ev(dash, `(()=>{const f=document.querySelector('.card form input[name=target]').form;f.elements.name.value='Australia';f.elements.target.value='6000';f.elements.by.value='${iso(-200)}';[...f.querySelectorAll('label.check')].find(l=>l.textContent==='Santander Savers (Santander)').querySelector('input').checked=true;f.requestSubmit()})()`);
-    await sleep(300);
-    s = await state(); assert.equal(s.goals[0].target, 600000);
-    const fr = Object.values(s.accounts).find((a) => a.name === 'Flex Regular Saver'); assert.deepEqual([fr.rate, fr.limit, fr.ends], [6.5, 20000, iso(-100)]);
-    const words = await ev(dash, `document.querySelector('#app').innerText`);
-    for (const w of [/Day \d+ of the month, next on/, /6\.5%, about £/, /£3,000\.00 to go\. Put away £/, /Next pay-ins\s+\w+ \d+ \w+\s+Flex Regular Saver\s+Nationwide/, /Flex Regular Saver\s+Nationwide\s+£800/, /Santander Savers\s+Santander\s+£3,000/]) assert.match(words, w);
-    await ev(dash, `show('months')`);
-    const mWords = await ev(dash, `document.querySelector('#app').innerText`);
-    for (const w of [/came in and/, /SPOTIFY/, /£143\.88 a year/, /Up from £9\.99/]) assert.match(mWords, w);
-    for (const t of ['spend', 'everything', 'savings', 'months', 'transactions', 'setup']) { await ev(dash, `show('${t}')`); await sleep(200); assert.ok((await ev(dash, `document.querySelector('#app').children.length`)) > 0); await shot(t); assert.equal(await ev(dash, `document.documentElement.scrollWidth<=innerWidth`), true, t + ' overflows'); }
-    assert.equal(await ev(dash, `document.querySelectorAll('img').length`), 0);
+    assert.equal(await ev(dash, `latest().then(({state:s})=>BG.markTransfers(s.tx,Object.values(s.accounts)).size)`), 6, 'two between banks, four to or from savings');
     assert.equal(await ev(dash, `fetch('https://example.com').then(()=>'sent',()=>'blocked')`), 'blocked');
+
     // Standing orders: only the real ones, with nothing put down as a payment already made.
-    const wasTx = (await state()).tx.length, wasAcc = Object.keys((await state()).accounts).length + Object.keys((await state()).pending).length;
+    const wasTx = s.tx.length, wasAcc = Object.keys(s.accounts).length;
     await open('https://www.natwest.com/dd', true); await sleep(1800);
     s = await visit('www.natwest.com/so', 'www.co-operativebank.co.uk/so', 'secure.bankofscotland.co.uk/so');
     const soWant = [['Bank of Scotland', 'Monthly Saver', 25000, 'month', ahead(15).iso, null], ['NatWest', 'A LANDLORD <img src=x>', 115000, '4weeks', ahead(12).iso, '9999'], ['NatWest', 'J SMITH', 20000, 'month', ahead(9).iso, '9999'], ['The Co-operative Bank', 'Holiday fund', 5000, 'month', ahead(20).iso, null], ['The Co-operative Bank', 'Pocket money', 500, 'week', ahead(2).iso, null]];
@@ -229,51 +198,67 @@ pages['www.natwest.com/dd'] = P(`<h1>Direct Debits</h1><table><tr><th>Date</th><
     s = await visit('www.natwest.com/so'); assert.equal(s.orders.length, 5, 'reading again adds nothing');
     const lay = await ev(dash, `chrome.tabs.query({}).then(async t=>{for(const x of t){try{const r=await chrome.tabs.sendMessage(x.id,{type:'layout'},{frameId:0});if(r?.text.startsWith('Santander')&&r.text.includes('<table'))return r.text}catch{}}})`);
     assert.ok(lay && !/TESCO|1234|1,250|WAGES/i.test(lay), 'layout must hide details');
+
+    // What it says about a page, on the page's own tab: a tick, or ! with why.
+    const tabOf = (url) => ev(dash, `chrome.tabs.query({}).then(async t=>{const x=t.filter(x=>x.url==='https://${url}').at(-1);if(!x)throw Error('no tab for ${url} in '+t.map(x=>x.url).join(' '));return {status:await chrome.tabs.sendMessage(x.id,{type:'status'},{frameId:0}),badge:await chrome.action.getBadgeText({tabId:x.id}),title:await chrome.action.getTitle({tabId:x.id})}})`);
+    const good = await tabOf('retail.santander.co.uk/tx'); assert.deepEqual([good.badge, good.status.rows, good.status.balances, good.status.skipped], ['✓', 3, 1, 0]);
+    assert.equal((await tabOf('retail.santander.co.uk/login')).badge, (await ev(dash, `chrome.action.getBadgeText({})`)), 'nothing said about a login page');
+    // One payment on each page is broken, so it can't be read. The rest still are, and it says how many were missed.
+    const broken = [
+      ['retail.santander.co.uk/tx', 'retail.santander.co.uk/broken', (h) => h.replace(`<td>${d(2).slash}</td>`, '<td>soon</td>'), 2],
+      ['retail.santander.co.uk/real-current', 'retail.santander.co.uk/broken2', (h) => h.replace(/<td[^>]*>[^<]*<\/td>(?=[^]*FASTER PAYMENTS RECEIPT)(?![^]*<td[^>]*>[^<]*<\/td>[^]*FASTER PAYMENTS RECEIPT)/, '<td>soon</td>'), 2],
+      ['onlinebanking.nationwide.co.uk/tx', 'onlinebanking.nationwide.co.uk/broken', (h) => h.replace('-£12.30', 'n/a'), want.length - 1],
+      ['www.natwest.com/tx', 'www.natwest.com/broken', (h) => h.replace('-£12.30', 'n/a'), null],
+      ['secure.bankofscotland.co.uk/drawn', 'secure.bankofscotland.co.uk/broken', (h) => h.replace(`<div>${bosDate(9)}</div>`, '<div>soon</div>'), 5],
+      ['www.nsandi.com/details', 'www.nsandi.com/broken', (h) => h.replaceAll('20.00', 'n/a'), 2],
+    ];
+    for (const [from, to, change] of broken) { pages[to] = change(pages[from]); assert.notEqual(pages[to], pages[from], to); }
+    await visit(...broken.map((b) => b[1])); const said = []; for (const [, to, , rows] of broken) { const x = await tabOf(to); said.push([to, x.status.rows, x.status.skipped, x.badge, x.title]); }
+    console.log('broken pages\n  ' + said.map((x) => x.join('  ')).join('\n  '));
+    broken.forEach(([, to, , rows], i) => { if (rows != null) assert.deepEqual(said[i].slice(1, 4), [rows, 1, '!'], to); assert.match(said[i][4], rows == null ? /./ : /1 payment on this page couldn't be read/); });
+    for (const k of Object.keys((await state()).pending)) await ev(dash, `op('dismiss',{key:${JSON.stringify(k)}})`);
+
+    // A bank changes a page that used to give payments, and it says so. An empty statement doesn't count, and nor does going back to normal.
+    const again = async (url) => { const { targetId } = await send('Target.createTarget', { url: 'https://' + url, newWindow: true }); let x; for (let i = 0; i < 60; i++) { await sleep(250); x = await tabOf(url).catch(() => null); if (x?.status?.amounts !== undefined) break; } await sleep(300); x = await tabOf(url); await send('Target.closeTarget', { targetId }); return x; };
+    pages['retail.santander.co.uk/tx/1'] = pages['retail.santander.co.uk/tx']; pages['retail.santander.co.uk/tx/2'] = P('<h1>Your money</h1><div><span>£1,250.40</span><span>£23.10</span></div>'); pages['retail.santander.co.uk/tx/3'] = P('<h1>Statement</h1><p>No transactions to show</p>');
+    await visit('retail.santander.co.uk/tx/1'); tabs -= 0;
+    const [changed, empty] = await Promise.all([again('retail.santander.co.uk/tx/2'), again('retail.santander.co.uk/tx/3')]);
+    assert.deepEqual([changed.status.state, changed.status.changed, changed.badge], ['nothing', true, '!']); assert.match(changed.title, /Santander looks different/); assert.deepEqual([empty.status.changed, empty.badge === '!'], [false, false]);
     assert.deepEqual(errors, []);
-    // Notifications: none until switched on, each shown once, no amounts, and none for the kinds left off.
-    const sent = () => ev(dash, `new Promise(r=>chrome.notifications.getAll(x=>r(Object.keys(x))))`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    await ev(dash, `chrome.storage.local.get('state').then(({state})=>{delete state.backupAt;delete state.told;for(const a of Object.values(state.accounts))a.balanceAt=BG.addDays(BG.today(),-9);return chrome.storage.local.set({state})})`);
-    assert.equal(await ev(dash, `chrome.alarms.get('look').then(a=>a.periodInMinutes)`), 60); assert.deepEqual(await sent(), []);
-    await ev(dash, `op('setAlerts',{kind:'backup',on:true})`); await wait(700);
-    const told = () => ev(dash, `chrome.storage.local.get('state').then(({state})=>Object.keys(state.told||{}))`);
-    assert.deepEqual((await told()).map((x) => x.split('|')[0]), ['backup']); assert.deepEqual((await sent()).map((x) => x.split('|')[0]), ['backup'], 'Chrome really has it');
-    await ev(dash, `new Promise(r=>chrome.notifications.getAll(x=>Promise.all(Object.keys(x).map(k=>chrome.notifications.clear(k))).then(()=>r())))`);
-    await ev(dash, `op('setAlerts',{kind:'backup',on:true})`); await wait(500); assert.deepEqual(await sent(), [], 'shown once'); assert.equal((await told()).length, 1);
-    await ev(dash, `op('setAlerts',{kind:'stale',on:true})`); await wait(700); const old = (await told()).filter((x) => x.startsWith('stale|')); assert.equal(old.length, 3, 'one for each bank, three at a time'); assert.equal(new Set(old.map((x) => x.split('|')[1])).size, 3);
-    // The Checks screen's own: one of each, and only the one that's on is sent.
-    await ev(dash, `chrome.storage.local.get('state').then(({state:s})=>{const T=BG.today(),D=(n)=>BG.addDays(T,n),acc=Object.values(s.accounts).find(a=>a.kind==='everyday').id,add=(id,n,amount,desc)=>s.tx.push({id,acc,date:D(-n),amount,desc});add('k1',3,-1850,'NOODLE HOUSE');add('k2',3,-1850,'NOODLE HOUSE');add('k3',20,-4500,'SHOE SHOP');add('k4',2,-999,'STREAMBOX');s.refunds=[{id:'r',tx:'k3',amount:4500,by:D(-1)}];s.trials=[{id:'f',name:'Newsly',ends:D(1),amount:399}];s.yearly=[{id:'y',name:'Domain',amount:1200,date:D(5),key:null}];s.cancelled={[BG.merchant('STREAMBOX')]:{name:'STREAMBOX',amount:999,on:D(-10)}};s.alerts={};s.told={};return chrome.storage.local.set({state:s})})`);
-    await wait(300); assert.deepEqual(await told(), [], 'none when off');
-    for (const kind of ['odd', 'refund', 'trial', 'cancelled', 'yearly']) {
-      await ev(dash, `op('setAlerts',{kind:'${kind}',on:true})`); await wait(400); const mine = (await told()).filter((x) => x.startsWith(kind + '|')); assert.equal(mine.length, kind === 'odd' ? 3 : 1, kind); assert.ok((await sent()).includes(mine[0]), kind);
-      await ev(dash, `op('setAlerts',{kind:'${kind}',on:false})`); await wait(150);
-    }
-    // Two of the odd ones are the coffees bought twice further up.
-    assert.equal((await told()).length, 7);
-    // Monday's two, on a pretend Monday in the background script. Each comes up by itself, once, on the hourly look.
-    const worker = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url.endsWith('/background.js')), bg = (await send('Target.attachToTarget', { targetId: worker.targetId, flatten: true })).sessionId;
-    const mon = await ev(bg, `(()=>{let d=BG.today();while(new Date(d+'T00:00:00Z').getUTCDay()!==1)d=BG.addDays(d,1);const at=new Date(d+'T12:00:00').getTime(),R=Date;globalThis.Date=class extends R{constructor(...a){super(...(a.length?a:[at]))}static now(){return at}};return BG.today()})()`);
-    await ev(dash, `chrome.storage.local.get('state').then(({state:s})=>{const A=Object.values(s.accounts),acc=A.find(a=>a.kind==='everyday').id,D=(n)=>BG.addDays('${mon}',n);s.tx.push({id:'m1',acc,date:D(-3),amount:-1234,desc:'CORNER CAFE'},{id:'m0',acc,date:D(-12),amount:-500,desc:'CORNER CAFE'});for(const a of A)a.balanceAt=D(0);s.roundup={steps:[{from:D(-7),to:100}],moved:{}};s.alerts={week:true,roundup:true};s.told={};return chrome.storage.local.set({state:s})})`);
-    await ev(bg, 'check()'); await wait(300); assert.deepEqual((await told()).sort(), [`roundup|${await ev(dash, `BG.addDays('${mon}',-7)`)}`, `week|${await ev(dash, `BG.addDays('${mon}',-7)`)}`]); assert.ok((await sent()).some((x) => x.startsWith('week|')) && (await sent()).some((x) => x.startsWith('roundup|')));
-    await ev(bg, 'check()'); await wait(200); assert.equal((await told()).length, 2, 'once each');
-    // Undo: takes back the last change and puts it again, refuses an old one, and nothing survives starting again.
-    const ask = (op, args) => ev(dash, `chrome.runtime.sendMessage({type:'op',op:'${op}',args:${JSON.stringify(args)}})`), budgets = async () => ev(dash, `chrome.storage.local.get('state').then(x=>x.state.budgets)`), was = await budgets();
-    const one = await ask('setBudget', { cat: 'Fun', amount: 777 }); assert.ok(one.undo); const same = await ask('setBudget', { cat: 'Fun', amount: 777 }); assert.equal(same.undo, undefined, 'nothing changed');
-    await ask('setBudget', { cat: 'Gifts', amount: 888 }); assert.match((await ask('undo', { id: one.undo })).error, /something else since/); assert.equal((await ask('undo', {})).result.what, 'the budget change'); assert.equal((await budgets()).Gifts, was.Gifts); assert.equal((await budgets()).Fun, 777);
-    await ask('undo', { redo: true }); assert.equal((await budgets()).Gifts, 888); await ask('undo', {}); await ask('undo', {}); assert.deepEqual(await budgets(), was);
-    // A receipt's photo stays while Undo could bring it back, and is cleared once it can't.
-    const kept = () => ev(dash, `chrome.storage.local.get(null).then(x=>Object.keys(x).filter(k=>k.startsWith('photo:')).length)`), slip = (await ask('saveReceipt', { name: 'Kettle', on: '2026-01-01', photo: true })).result.id; assert.equal((await ask('photo', { id: slip, data: 'data:image/png;base64,iVBORw0KGgo=' })).ok, true); assert.match((await ask('photo', { id: slip })).result, /^data:image\/png/); assert.match((await ask('photo', { id: 'nope', data: 'data:image/png;base64,AAAA' })).error, /gone/);
-    await ask('removeReceipt', { id: slip }); await ev(bg, 'check()'); assert.equal(await kept(), 1, 'undo could still bring it back'); await ask('undo', {}); assert.match((await ask('photo', { id: slip })).result, /^data:image/); await ask('removeReceipt', { id: slip }); await ev(bg, `chrome.storage.session.remove('steps').then(check)`); assert.equal(await kept(), 0);
-    // Pressing one about a bank goes to that bank's own login page, and any other to BankGlance.
-    const went = async (id) => { const was = new Set((await send('Target.getTargets')).targetInfos.map((t) => t.targetId)); await ev(bg, `openAlert('${id}')`); await wait(400); const t = (await send('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && !was.has(x.targetId)); return t?.url || ''; };
-    assert.match(await went('stale|Santander|2026-01-01'), /^https:\/\/retail\.santander\.co\.uk\//); assert.doesNotMatch(await went('stale|constructor|2026-01-01'), /santander/); assert.match(await went('week|2026-01-01'), /dashboard\.html|#week/);
-    // Going round the banks: it moves on only when every balance at one has been read and it's gone quiet.
-    const later = await ev(bg, 'BG.today()'); await ev(dash, `chrome.storage.local.get('state').then(({state:s})=>{for(const a of Object.values(s.accounts))a.balanceAt=BG.addDays('${later}',a.bank==='Santander'?-9:a.bank==='Revolut'?-8:0);delete s.stale;return chrome.storage.local.set({state:s})})`);
-    const tabsAt = async (re) => (await send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page' && re.test(t.url)).length, quiet = () => ev(bg, `round().then(r=>setRound({...r,quiet:r.quiet&&Date.now()-20000})).then(moveOn)`), logins = await tabsAt(/logon\/access/);
-    let r = (await ask('refresh', { act: 'start' })).result; assert.deepEqual([r.list, r.at, r.got], [['Santander', 'Revolut'], 0, 0]); await wait(300); assert.equal(await tabsAt(/logon\/access/), logins + 1, 'opens the login page'); await quiet(); assert.equal((await ask('round')).result.at, 0, 'nothing read yet');
-    const needed = await ev(dash, `chrome.storage.local.get('state').then(({state:s})=>BGOps&&Object.values(s.accounts).filter(a=>a.bank==='Santander').map(a=>({name:a.seenAs||a.name,last4:a.last4,balance:100,rows:[]})))`), read = (tiles) => ev(bg, `noteRead('Santander',{tiles:${JSON.stringify(tiles)}})`);
-    assert.ok(needed.length > 1); await read(needed.slice(0, 1)); await quiet(); r = (await ask('round')).result; assert.deepEqual([r.at, r.got, r.need], [0, 1, needed.length], 'one still to come'); await read(needed.slice(1)); await ev(bg, 'moveOn()'); assert.equal((await ask('round')).result.at, 0, 'waits for quiet'); await quiet(); r = (await ask('round')).result; assert.deepEqual([r.at, r.done], [1, ['Santander']]);
+
+    // ---- the popup ----
+    const at = async (url) => { const { targetInfos } = await send('Target.getTargets'); return targetInfos.filter((t) => t.type === 'page' && t.url === 'https://' + url).at(-1).targetId; };
+    const until = async (s, what, expression) => { for (let i = 0; i < 160; i++) { if (await ev(s, `!!document.body&&(${expression})`)) return; await sleep(25); } throw new Error(`never happened: ${what}\n${await ev(s, 'document.body.innerText')}`); };
+    // Opened as a tab, it would look at itself, so it's told which tab is in front.
+    const popup = async (url, name, mode = 'light') => {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId: p } = await send('Target.attachToTarget', { targetId, flatten: true }); await send('Runtime.enable', {}, p); await send('Page.enable', {}, p);
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] }, p); await send('Emulation.setDeviceMetricsOverride', { width: 350, height: 560, deviceScaleFactor: 2, mobile: false }, p);
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `{const q=chrome.tabs?.query.bind(chrome.tabs);if(q)chrome.tabs.query=(o)=>o.active?q({}).then(t=>t.filter(x=>x.url==='https://${url}').slice(-1)):q(o)}` }, p);
+      await send('Page.navigate', { url: `chrome-extension://${ext}/popup.html` }, p); await until(p, 'popup ' + name, `document.querySelectorAll('main section, main .wide').length>1`);
+      if (process.argv[2]) { await sleep(150); const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, p); fs.writeFileSync(path.join(process.argv[2], `popup-${name}.png`), Buffer.from(data, 'base64')); }
+      return [p, await ev(p, 'document.body.innerText'), targetId];
+    };
+    let [p1, words] = await popup('retail.santander.co.uk/tx', 'read'); assert.match(words, /Santander\s+Read 1 balance and 3 payments\./); assert.match(words, /Both accounts here are up to date|Left to open here/); assert.doesNotMatch(words, /£/);
+    [, words] = await popup('retail.santander.co.uk/broken', 'missed', 'dark'); assert.match(words, /Read 1 balance and 2 payments[^]*1 payment couldn't be read, so it isn't in BankGlance[^]*Copy page layout/);
+    [, words] = await popup('retail.santander.co.uk/login', 'login'); assert.match(words, /Waiting for you to log in/);
+    // Nine days on, one bank has an account left to open, and the others are listed to log in to.
+    await ev(dash, `latest().then(({state:s})=>{for(const a of Object.values(s.accounts))if(a.name!=='Everyday Current Account')a.balanceAt=BG.addDays(BG.today(),a.bank==='Santander'?-9:a.bank==='Revolut'?-8:-2);return chrome.storage.local.set({state:s})})`);
+    [p1, words] = await popup('retail.santander.co.uk/tx', 'left'); assert.match(words, /Left to open here\s+Santander Savers\s+Last read 9 days ago/); assert.match(words, /Not read today[^]*Refresh all/);
+    await popup('retail.santander.co.uk/tx', 'left-dark', 'dark');
+
+    // ---- going round the banks ----
+    const inBg = async (expression) => { for (let i = 0; i < 100; i++) { const w = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url.endsWith('/background.js')); if (w) try { const { sessionId } = await send('Target.attachToTarget', { targetId: w.targetId, flatten: true }); if (await ev(sessionId, `typeof check==='function'`).catch(() => false)) return await ev(sessionId, expression); } catch (e) { if (!/navigated or closed|No target with|Session with given id/.test(e.message)) throw e; } await sleep(50); } throw new Error('the background script never loaded'); };
+    await ev(dash, `latest().then(({state:s})=>{for(const a of Object.values(s.accounts))a.balanceAt=BG.addDays(BG.today(),a.bank==='Santander'?-9:a.bank==='Revolut'?-8:0);delete s.stale;return chrome.storage.local.set({state:s})})`);
+    const ask = (op, args) => ev(dash, `ask('${op}',${JSON.stringify(args || {})})`), tabsAt = async (re) => (await send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page' && re.test(t.url)).length, quiet = () => inBg(`round().then(r=>setRound({...r,quiet:r.quiet&&Date.now()-20000})).then(moveOn)`), logins = await tabsAt(/logon\/access/);
+    let r = (await ask('refresh', { act: 'start' })).result; assert.deepEqual([r.list, r.at, r.got, r.need], [['Santander', 'Revolut'], 0, 0, 2]); await sleep(300); assert.equal(await tabsAt(/logon\/access/), logins + 1, 'opens the login page'); await quiet(); assert.equal((await ask('round')).result.at, 0, 'nothing read yet');
+    [, words] = await popup('retail.santander.co.uk/login', 'round'); assert.match(words, /Bank 1 of 2: Santander/);
+    const read = (tiles) => inBg(`noteRead('Santander',{tiles:${JSON.stringify(tiles)}})`); await read([{ name: 'Everyday Current Account', last4: '5678', balance: 1 }]); await quiet(); r = (await ask('round')).result; assert.deepEqual([r.at, r.got], [0, 1], 'one still to come');
+    await read([{ name: 'Santander Savers', last4: '4321', balance: 1 }]); await inBg('moveOn()'); assert.equal((await ask('round')).result.at, 0, 'waits for quiet'); await quiet(); assert.equal((await ask('round')).result.at, 1, 'moves on');
     r = (await ask('refresh', { act: 'skip' })).result; assert.deepEqual([r.at, r.missed], [2, ['Revolut']]); await ask('refresh', { act: 'stop' }); assert.equal((await ask('round')).result, null);
-    await ask('setPin', { pin: '4821', mins: 5 }); await ask('lock', {}); assert.match((await ask('refresh', { act: 'start' })).error, /locked/); await ask('unlock', { pin: '4821' });
+    // Pressing a reminder about a bank goes to that bank's own login page, and any other to its page on the website.
+    const went = async (id) => { const was = new Set((await send('Target.getTargets')).targetInfos.map((t) => t.targetId)); await inBg(`openAlert(${JSON.stringify(id)})`); await sleep(500); return (await send('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && !was.has(x.targetId))?.url || ''; };
+    assert.match(await went('stale|Santander|2026-01-01'), /^https:\/\/retail\.santander\.co\.uk\//); assert.doesNotMatch(await went('stale|constructor|2026-01-01'), /santander/);
+    assert.deepEqual(errors, []);
     console.log('PASS');
   } catch (e) { console.error('FAIL', e.message, errors); process.exitCode = 1; } finally { stop(); }
 })();

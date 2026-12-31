@@ -1,6 +1,6 @@
 // Turns a bank page into { txPage, tiles }. Only looks at visible text: never at form fields.
 (function (root) {
-  const { findDate, parseMoney, findRate, clean, mapHeads, rowFromCells } = root.BG;
+  const { findDate, parseMoney, findRate, clean, mapHeads, rowFromCells } = root.BGText;
 
   const visible = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true);
   const text = (el) => clean(el.innerText ?? el.textContent ?? '');
@@ -96,7 +96,7 @@
   }
 
   function fromTables(doc, skip) {
-    const rows = [], used = new Set();
+    const rows = [], used = new Set(); let skipped = 0;
     for (const table of doc.querySelectorAll('table,[role=table],[role=grid]')) {
       if (!visible(table) || (skip && table.closest(skip))) continue;
       const trs = [...table.querySelectorAll('tr,[role=row]')];
@@ -104,16 +104,18 @@
       const h = trs.findIndex((tr) => mapHeads(cells(tr)));
       if (h < 0) continue;
       const map = mapHeads(cells(trs[h]));
-      let got = 0;
+      let got = 0, bad = 0;
       for (const tr of trs.slice(h + 1)) {
         const wait = tr.closest('[class*="pending" i]');
         if (!visible(tr) || PENDING.test(text(tr)) || (wait && table.contains(wait))) continue;
         const r = rowFromCells(cells(tr), map);
         if (r) { if (r.guessed) r.amount = -Math.abs(r.amount); rows.push(r); got++; }
+        // A row the same shape as the others, with money in it, that made no sense. Totals along the bottom aren't payments.
+        else if (cells(tr).length === cells(trs[h]).length && cells(tr).some((c) => /\d[.,]\d{2}\b/.test(c)) && !/\b(total|balance|brought|carried)\b/i.test(text(tr))) bad++;
       }
-      if (got) used.add(table);
+      if (got) { used.add(table); skipped += bad; }
     }
-    return { rows, used };
+    return { rows, used, skipped };
   }
 
   const accountNumbers = (t) => [...new Set([
@@ -301,11 +303,11 @@
   const every = (t) => EVERY.find(([, re]) => re.test(t))?.[0] || null;
   // Dates here are still to come, so one with no year is the next one rather than the last.
   const ahead = (t) => {
-    const d = findDate(t), now = root.BG.today();
+    const d = findDate(t), now = root.BGText.today();
     if (!d) return null;
     if (/\d{4}|\d[/-]\d{1,2}[/-]\d{2}/.test(d.match) || d.date >= now) return d.date;
-    const [m, day] = [+d.date.slice(5, 7), +d.date.slice(8)], y = +now.slice(0, 4), soon = root.BG.iso(y, m, day);
-    return soon >= now ? soon : root.BG.iso(y + 1, m, day);
+    const [m, day] = [+d.date.slice(5, 7), +d.date.slice(8)], y = +now.slice(0, 4), soon = root.BGText.iso(y, m, day);
+    return soon >= now ? soon : root.BGText.iso(y + 1, m, day);
   };
   const OLD_DATE = /\b(first|last|start(s|ed|ing)?|from|end(s|ed|ing)?|until|final|set up|created|since)\b/i;
   const DAY_OF = /\b(\d{1,2})(?:st|nd|rd|th)\b/i;
@@ -398,7 +400,7 @@
       if (!byRow.has(row)) byRow.set(row, []);
       byRow.get(row).push(l);
     }
-    const listRows = [], tiles = [], inRows = new Set();
+    const listRows = [], tiles = [], inRows = new Set(), beside = new Set(), odd = [];
     const rowEls = [...byRow.keys()];
     for (const [row, ls] of byRow) {
       // A block holding other rows is a day's group, and its own amount is that day's balance.
@@ -418,12 +420,15 @@
         const sign = main.sign || hintSign(main, row);
         const desc = describe(t);
         if (main.pence && desc) {
+          beside.add(row.parentElement);
           const bal = ls.length > 1 ? ls[ls.length - 1] : null;
           listRows.push({ date, amount: (sign || -1) * main.pence, guessed: !sign, desc: desc.slice(0, 120), balance: bal && bal !== main ? (bal.sign < 0 ? -bal.pence : bal.pence) : null });
         }
         ls.forEach((l) => inRows.add(l));
-      }
+      } else if (!date && !isTile && signed && !PENDING.test(t) && !BAL.test(t)) odd.push(row);
     }
+    // Laid out like the payments beside it, but with no date that could be made out.
+    const skipped = table.skipped + odd.filter((row) => beside.has(row.parentElement)).length;
 
     // Balances: an amount beside an account name or number.
     const seenTiles = new Set();
@@ -462,7 +467,7 @@
         const b = leaves.find((l) => !inRows.has(l) && /\bbalance\b/i.test(labelOf(l, doc.body)) && !NOT_BALANCE.test(labelOf(l, doc.body)));
         if (b) balance = b.sign < 0 ? -b.pence : b.pence;
       }
-      txPage = { name: h ? clean(strip(h)) : tile ? tile.name : null, last4, balance, rows, rate: findRate(text(doc.body), true) };
+      txPage = { name: h ? clean(strip(h)) : tile ? tile.name : null, last4, balance, rows, skipped, rate: findRate(text(doc.body), true) };
     }
     // On a single account's page, its own balance belongs to txPage, not to a second account.
     // Beside a transaction list, anything without an account number is more likely a stray amount than an account.
@@ -498,5 +503,8 @@
     return out.join('\n');
   }
 
-  root.BGReader = { read, layout };
+  // How many amounts of money are on the page, whether or not they could be understood.
+  const amounts = (doc) => (doc.body ? moneyLeaves(doc).length : 0);
+
+  root.BGReader = { read, layout, amounts };
 })(globalThis);

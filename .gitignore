@@ -7,3 +7,5 @@ node_modules
 *backup*.json
 bankglance-*.json
 store/*.zip
+# The banks' own logos, which aren't ours to share. Without them the popup shows initials.
+extension/banks/

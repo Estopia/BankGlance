@@ -2,6 +2,8 @@
 
 Everything to paste into the [developer dashboard](https://chrome.google.com/webstore/devconsole). The zip comes from `node scripts/pack.js`, and the pictures from `npm run pictures` in BankGlance-Web. All the money in them is made up.
 
+**The text here is for 0.50.0.** The store still has 0.49.1, so paste it in with the 0.50.0 zip, not before.
+
 ## Before the first upload
 
 1. Publish the website first. The store's reviewers open the privacy policy and the app from the extension.
@@ -37,7 +39,8 @@ Everything to paste into the [developer dashboard](https://chrome.google.com/web
 > GOOD TO KNOW
 > • It updates an account when you log in to it, not in the background.
 > • If a provider changes its website, something may be missed until there's an update, so check important figures with your bank.
-> • Saved data isn't encrypted inside your Chrome profile. You can add a PIN, and lock backups with a password.
+> • Your money shows on BankGlance's own website, once you press Connect. The extension passes it over inside your browser.
+> • Saved data isn't encrypted unless you set a password in Settings. A forgotten password can't be recovered, so keep a backup.
 > • Forecasts are estimates, not financial advice.
 >
 > OPEN SOURCE
@@ -55,7 +58,7 @@ Don't list the banks here: Google allows five brands at most, and turned down 0.
 
 ## Privacy
 
-**Single purpose:** Shows a person's own UK bank accounts together, by reading the balances and payments on their bank's pages after they log in.
+**Single purpose:** Shows a person's own UK bank accounts together on BankGlance's website, by reading the balances and payments on their bank's pages after they log in.
 
 | Permission | Why it's needed |
 |---|---|
@@ -63,7 +66,6 @@ Don't list the banks here: Google allows five brands at most, and turned down 0.
 | `unlimitedStorage` | Years of payments and photos of receipts can pass the normal 10 MB limit. |
 | `notifications` | Optional reminders, such as a bill due tomorrow. Off until the person turns them on. |
 | `alarms` | Checks once an hour whether one of those reminders is due. |
-| `sidePanel` | Shows the summary at the side of the window when the person asks for it. |
 | Host access (bank sites) | Reads the balances and payments shown on the eight supported providers' sites. It runs on no others. |
 | Host access (bankglance.imaoreo.dev/app) | Passes the saved data to BankGlance's own page inside the browser, only after the person presses Connect. |
 
@@ -77,7 +79,7 @@ Don't list the banks here: Google allows five brands at most, and turned down 0.
 
 ## Notes for the reviewer
 
-> The extension reads the pages of UK banks, which need a real customer login, so it can't be fully tried without an account. To see it working: install it, press the BankGlance button, then "Connect and open website". Accounts can be added by hand in Settings. No page sends the data anywhere: extension pages have connect-src 'none', and so does the website.
+> The extension reads the pages of UK banks, which need a real customer login, so it can't be fully tried without an account. To see it working: install it, press the BankGlance button, then "Connect and open BankGlance". Accounts can be added by hand in Settings. No page sends the data anywhere: extension pages have connect-src 'none', and so does the website.
 
 ## Distribution
 

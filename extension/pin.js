@@ -1,4 +1,4 @@
-// The PIN. It decides whether the website, popup and dashboard are given any data. The data itself isn't encrypted.
+// The PIN. It decides whether the website and popup are given any data. The data itself isn't encrypted: that takes a password (vault.js).
 // Kept in the browser's storage beside the data, never inside it, so it's not in a backup.
 (function (root) {
   const ROUNDS = 300000, TRIES = 5, WAIT = 60000, RESET = 24 * 3600000, MINS = [1, 5, 15, 30];
@@ -57,5 +57,5 @@
       await chrome.storage.local.set({ pin: stop ? rest : { ...rest, resetAt: resetAt || Date.now() + RESET } }); await turn();
     },
   };
-  root.BGPin = { gate, active, ops, WHILE_LOCKED: ['unlock', 'resetPin'] };
+  root.BGPin = { gate, active, ops };
 })(globalThis);
